@@ -412,16 +412,15 @@ export default function AdminProductsPage() {
                         return (
                           <div key={dd.id}>
                             <label className="block text-[11px] font-bold text-gray-700 uppercase tracking-wider mb-1">
-                              {dd.name} {dd.required && <span className="text-red-500">*</span>}
+                              {dd.name}
                             </label>
                             <select
-                              value={val}
-                              required={dd.required}
+                              value={dd.options.includes(val || "") ? val : ""}
                               onChange={(e) => {
                                 const selected = e.target.value;
                                 const updatedSpecs = { ...currentSpecs, [dd.field_key]: selected };
                                 const updates: any = { specs: updatedSpecs };
-                                if (dd.field_key === "brand") updates.brand = selected;
+                                if (dd.field_key === "brand" && selected) updates.brand = selected;
                                 setEditingProduct({ ...editingProduct, ...updates });
                               }}
                               className="w-full px-3 py-2 bg-white border border-gray-200 rounded-xl text-xs sm:text-sm focus:outline-none focus:border-brand-purple"
@@ -439,6 +438,19 @@ export default function AdminProductsPage() {
                     </div>
                   </div>
                 )}
+
+                <div>
+                  <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">
+                    Short Description
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={editingProduct.short_description || ""}
+                    onChange={(e) => setEditingProduct({ ...editingProduct, short_description: e.target.value })}
+                    placeholder="Brief summary for product card"
+                    className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:border-brand-purple"
+                  />
+                </div>
 
                 {/* Cloudinary Image Upload */}
                 <div>

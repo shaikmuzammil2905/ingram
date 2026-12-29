@@ -51,7 +51,7 @@ export const getDefaultCustomDropdowns = (): CustomDropdown[] => [
     id: "dd_brand",
     name: "Product Brand",
     field_key: "brand",
-    required: true,
+    required: false,
     options: ["Yokogawa", "HP", "Dell", "Lenovo", "APC", "Hisense", "Samsung", "Sony", "Cisco"],
   },
   {
@@ -401,21 +401,10 @@ export function WebsiteContentProvider({ children }: { children: React.ReactNode
 
   useEffect(() => {
     loadLocalData();
-    fetchServerStore();
+    // Fetch once on mount from Supabase (authoritative cloud DB) without interval blinking
     fetchSupabaseData();
 
-    // Poll every 10s + on window focus/visibility for cross-device live sync
-    const syncAll = () => {
-      fetchServerStore();
-      fetchSupabaseData();
-    };
-    const intervalId = setInterval(syncAll, 10000);
-    const handleFocus = () => syncAll();
-    const handleVisibility = () => {
-      if (document.visibilityState === "visible") syncAll();
-    };
-
-    // Listen for cross-tab updates
+    // Listen for cross-tab updates in the same browser
     let bc: BroadcastChannel | null = null;
     if (typeof window !== "undefined" && "BroadcastChannel" in window) {
       bc = new BroadcastChannel("ingram_content_sync");
@@ -436,18 +425,13 @@ export function WebsiteContentProvider({ children }: { children: React.ReactNode
 
     window.addEventListener("storage", handleStorageEvent);
     window.addEventListener("ingram-content-change", handleCustomEvent);
-    window.addEventListener("focus", handleFocus);
-    document.addEventListener("visibilitychange", handleVisibility);
 
     return () => {
-      clearInterval(intervalId);
       bc?.close();
       window.removeEventListener("storage", handleStorageEvent);
       window.removeEventListener("ingram-content-change", handleCustomEvent);
-      window.removeEventListener("focus", handleFocus);
-      document.removeEventListener("visibilitychange", handleVisibility);
     };
-  }, [loadLocalData, fetchServerStore, fetchSupabaseData]);
+  }, [loadLocalData, fetchSupabaseData]);
 
   // SERVICES CRUD
   const saveService = async (service: Partial<DbService>): Promise<boolean> => {

@@ -1,14 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import { promises as fs } from "fs";
 import path from "path";
+import os from "os";
 import { PRIMARY_SERVICES, COMPANY_INFO } from "@/data/company";
 import { ALL_PRODUCTS, ALL_CATALOG_CATEGORIES } from "@/data/catalog";
+import { supabase } from "@/lib/supabase";
 
-const DATA_FILE_PATH = path.join(process.cwd(), "src", "data", "live_store.json");
+const TMP_STORE_FILE = path.join(os.tmpdir(), "ingram_live_store.json");
+const LOCAL_STORE_FILE = path.join(process.cwd(), "src", "data", "live_store.json");
 
 interface MasterStore {
   initialized?: boolean;
-  adminSecurityCode?: string;
   services: any[];
   products: any[];
   categories: any[];
@@ -16,7 +18,6 @@ interface MasterStore {
   settings: any;
   enquiries: any[];
   customDropdowns: any[];
-  navigationMenu: any[];
   updatedAt: string;
 }
 
@@ -123,7 +124,6 @@ function buildDefaultSettings() {
 function getInitialStore(): MasterStore {
   return {
     initialized: true,
-    adminSecurityCode: process.env.ADMIN_SECURITY_CODE || "INGRAM2026",
     services: buildDefaultServices(),
     products: buildDefaultProducts(),
     categories: buildDefaultCategories(),
@@ -149,7 +149,7 @@ function getInitialStore(): MasterStore {
         id: "dd_brand",
         name: "Product Brand",
         field_key: "brand",
-        required: true,
+        required: false,
         options: ["Yokogawa", "HP", "Dell", "Lenovo", "APC", "Hisense", "Samsung", "Sony", "Cisco"],
       },
       {
@@ -167,83 +167,59 @@ function getInitialStore(): MasterStore {
         ],
       },
     ],
-    navigationMenu: [
-      { id: "nav_1", label: "Home", href: "/", order: 1, is_active: true },
-      { id: "nav_2", label: "Services", href: "/services", order: 2, is_active: true },
-      { id: "nav_3", label: "Products", href: "/products", order: 3, is_active: true },
-      { id: "nav_4", label: "About Us", href: "/about", order: 4, is_active: true },
-      { id: "nav_5", label: "Contact", href: "/contact", order: 5, is_active: true },
-    ],
     updatedAt: new Date().toISOString(),
   };
 }
 
-async function readStore(): Promise<MasterStore> {
-  try {
-    const raw = await fs.readFile(DATA_FILE_PATH, "utf-8");
-    const parsed: MasterStore = JSON.parse(raw);
-
-    // Ensure first-time initialization populates defaults if arrays were empty
-    if (!parsed.initialized) {
-      const defaults = getInitialStore();
-      const merged: MasterStore = {
-        ...defaults,
-        ...parsed,
-        initialized: true,
-        adminSecurityCode: parsed.adminSecurityCode || defaults.adminSecurityCode,
-        services: parsed.services?.length ? parsed.services : defaults.services,
-        products: parsed.products?.length ? parsed.products : defaults.products,
-        categories: parsed.categories?.length ? parsed.categories : defaults.categories,
-        banners: parsed.banners?.length ? parsed.banners : defaults.banners,
-        settings:
-          parsed.settings && parsed.settings.company_name
-            ? parsed.settings
-            : defaults.settings,
-        customDropdowns: parsed.customDropdowns?.length
-          ? parsed.customDropdowns
-          : defaults.customDropdowns,
-        navigationMenu: parsed.navigationMenu?.length
-          ? parsed.navigationMenu
-          : defaults.navigationMenu,
-      };
-      await writeStore(merged).catch(() => {});
-      return merged;
+async function readLocalFallbackStore(): Promise<MasterStore> {
+  // Check /tmp first (writable on Vercel)
+  for (const filePath of [TMP_STORE_FILE, LOCAL_STORE_FILE]) {
+    try {
+      const raw = await fs.readFile(filePath, "utf-8");
+      const parsed = JSON.parse(raw);
+      if (parsed?.initialized) return parsed;
+    } catch {
+      // continue
     }
-
-    return parsed;
-  } catch {
-    const initial = getInitialStore();
-    await writeStore(initial).catch(() => {});
-    return initial;
   }
+  return getInitialStore();
 }
 
-async function writeStore(store: MasterStore): Promise<void> {
+async function writeLocalFallbackStore(store: MasterStore): Promise<void> {
   store.updatedAt = new Date().toISOString();
-  await fs.writeFile(DATA_FILE_PATH, JSON.stringify(store, null, 2), "utf-8");
+  store.initialized = true;
+  const serialized = JSON.stringify(store, null, 2);
+  await fs.writeFile(TMP_STORE_FILE, serialized, "utf-8").catch(() => {});
+  await fs.writeFile(LOCAL_STORE_FILE, serialized, "utf-8").catch(() => {});
 }
 
-// Never expose adminSecurityCode to public GET responses
-function sanitizePublicStore(store: MasterStore) {
-  const { adminSecurityCode: _hidden, ...publicData } = store;
-  return publicData;
-}
-
-export async function GET(request: NextRequest) {
+export async function GET() {
   try {
-    const store = await readStore();
-    const { searchParams } = new URL(request.url);
-    const section = searchParams.get("section");
+    const store = await readLocalFallbackStore();
 
-    if (section && section !== "adminSecurityCode" && section in store) {
-      return NextResponse.json(
-        { success: true, data: (store as any)[section], updatedAt: store.updatedAt },
-        { headers: { "Cache-Control": "no-store, max-age=0" } }
-      );
+    // Try hydrating from Supabase when reachable
+    try {
+      const [sRes, pRes, cRes, bRes, setRes, eRes] = await Promise.all([
+        supabase.from("services").select("*").order("display_order", { ascending: true }),
+        supabase.from("products").select("*").order("display_order", { ascending: true }),
+        supabase.from("categories").select("*").order("display_order", { ascending: true }),
+        supabase.from("banners").select("*").order("display_order", { ascending: true }),
+        supabase.from("site_settings").select("*").eq("id", "main_settings").single(),
+        supabase.from("enquiries").select("*").order("created_at", { ascending: false }),
+      ]);
+
+      if (!sRes.error && sRes.data && sRes.data.length > 0) store.services = sRes.data;
+      if (!pRes.error && pRes.data && pRes.data.length > 0) store.products = pRes.data;
+      if (!cRes.error && cRes.data && cRes.data.length > 0) store.categories = cRes.data;
+      if (!bRes.error && bRes.data && bRes.data.length > 0) store.banners = bRes.data;
+      if (!setRes.error && setRes.data) store.settings = { ...store.settings, ...setRes.data };
+      if (!eRes.error && eRes.data) store.enquiries = eRes.data;
+    } catch {
+      // use local/tmp fallback
     }
 
     return NextResponse.json(
-      { success: true, data: sanitizePublicStore(store) },
+      { success: true, data: store },
       { headers: { "Cache-Control": "no-store, max-age=0" } }
     );
   } catch (error: any) {
@@ -259,9 +235,9 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const { action, section, data, id } = body;
 
-    const store = await readStore();
+    const store = await readLocalFallbackStore();
 
-    if (!section || section === "adminSecurityCode" || !(section in store)) {
+    if (!section || !(section in store)) {
       return NextResponse.json(
         { success: false, error: `Invalid section: ${section}` },
         { status: 400 }
@@ -270,7 +246,7 @@ export async function POST(request: NextRequest) {
 
     if (section === "settings") {
       store.settings = { ...store.settings, ...data, updated_at: new Date().toISOString() };
-      await writeStore(store);
+      await writeLocalFallbackStore(store);
       return NextResponse.json({ success: true, data: store.settings, updatedAt: store.updatedAt });
     }
 
@@ -287,7 +263,7 @@ export async function POST(request: NextRequest) {
         list.push(itemToSave);
       }
       (store as any)[section] = list;
-      await writeStore(store);
+      await writeLocalFallbackStore(store);
       return NextResponse.json({
         success: true,
         item: itemToSave,
@@ -301,14 +277,8 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ success: false, error: "Missing id for delete" }, { status: 400 });
       }
       (store as any)[section] = list.filter((item) => item.id !== id);
-      await writeStore(store);
+      await writeLocalFallbackStore(store);
       return NextResponse.json({ success: true, deletedId: id, updatedAt: store.updatedAt });
-    }
-
-    if (action === "bulk_update" && Array.isArray(data)) {
-      (store as any)[section] = data;
-      await writeStore(store);
-      return NextResponse.json({ success: true, count: data.length, updatedAt: store.updatedAt });
     }
 
     return NextResponse.json({ success: false, error: "Unsupported action" }, { status: 400 });

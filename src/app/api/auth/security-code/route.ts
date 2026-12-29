@@ -1,27 +1,30 @@
 import { NextRequest, NextResponse } from "next/server";
 import { promises as fs } from "fs";
 import path from "path";
+import os from "os";
 import { supabase } from "@/lib/supabase";
 
-const DATA_FILE_PATH = path.join(process.cwd(), "src", "data", "live_store.json");
+const TMP_CODE_FILE = path.join(os.tmpdir(), "ingram_security_code.json");
+const LOCAL_STORE_FILE = path.join(process.cwd(), "src", "data", "live_store.json");
 const DEFAULT_SECURITY_CODE = process.env.ADMIN_SECURITY_CODE || "INGRAM2026";
-
-async function readStore(): Promise<any> {
-  try {
-    const raw = await fs.readFile(DATA_FILE_PATH, "utf-8");
-    return JSON.parse(raw);
-  } catch {
-    return {};
-  }
-}
-
-async function writeStore(store: any): Promise<void> {
-  store.updatedAt = new Date().toISOString();
-  await fs.writeFile(DATA_FILE_PATH, JSON.stringify(store, null, 2), "utf-8");
-}
+const CONFIG_ROW_ID = "admin_security_code_config";
 
 async function getActiveSecurityCode(): Promise<string> {
-  // 1. Check Supabase site_settings if column exists
+  // 1. Check Supabase activity_logs config row (always exists in schema)
+  try {
+    const { data, error } = await supabase
+      .from("activity_logs")
+      .select("details")
+      .eq("id", CONFIG_ROW_ID)
+      .single();
+    if (!error && data?.details && (data.details as any).code) {
+      return String((data.details as any).code);
+    }
+  } catch {
+    // ignore
+  }
+
+  // 2. Check Supabase site_settings.admin_security_code if column exists
   try {
     const { data, error } = await supabase
       .from("site_settings")
@@ -32,16 +35,83 @@ async function getActiveSecurityCode(): Promise<string> {
       return String((data as any).admin_security_code);
     }
   } catch {
-    // fallback to local store
+    // ignore
   }
 
-  // 2. Check live_store.json
-  const store = await readStore();
-  if (store.adminSecurityCode) {
-    return String(store.adminSecurityCode);
+  // 3. Check /tmp fallback (writable on Vercel)
+  try {
+    const raw = await fs.readFile(TMP_CODE_FILE, "utf-8");
+    const parsed = JSON.parse(raw);
+    if (parsed?.code) return String(parsed.code);
+  } catch {
+    // ignore
+  }
+
+  // 4. Check local live_store.json
+  try {
+    const raw = await fs.readFile(LOCAL_STORE_FILE, "utf-8");
+    const parsed = JSON.parse(raw);
+    if (parsed?.adminSecurityCode) return String(parsed.adminSecurityCode);
+  } catch {
+    // ignore
   }
 
   return DEFAULT_SECURITY_CODE;
+}
+
+async function saveActiveSecurityCode(newCode: string): Promise<boolean> {
+  let savedToCloud = false;
+
+  // 1. Save to Supabase activity_logs config row (guaranteed table)
+  try {
+    const { error } = await supabase.from("activity_logs").upsert(
+      [
+        {
+          id: CONFIG_ROW_ID,
+          admin_email: "admin@ingram.co.tz",
+          action: "security_code_update",
+          entity_type: "system_security",
+          entity_id: CONFIG_ROW_ID,
+          details: { code: newCode, updated_at: new Date().toISOString() },
+        },
+      ],
+      { onConflict: "id" }
+    );
+    if (!error) savedToCloud = true;
+  } catch {
+    // ignore
+  }
+
+  // 2. Also try site_settings.admin_security_code if column exists
+  try {
+    await supabase
+      .from("site_settings")
+      .update({ admin_security_code: newCode } as any)
+      .eq("id", "main_settings");
+  } catch {
+    // ignore
+  }
+
+  // 3. Write to /tmp (always writable in serverless/Vercel)
+  try {
+    await fs.writeFile(TMP_CODE_FILE, JSON.stringify({ code: newCode, updatedAt: new Date().toISOString() }), "utf-8");
+    savedToCloud = true;
+  } catch {
+    // ignore
+  }
+
+  // 4. Try writing to local live_store.json (works in local dev, skipped safely on read-only Vercel)
+  try {
+    const raw = await fs.readFile(LOCAL_STORE_FILE, "utf-8").catch(() => "{}");
+    const parsed = JSON.parse(raw);
+    parsed.adminSecurityCode = newCode;
+    await fs.writeFile(LOCAL_STORE_FILE, JSON.stringify(parsed, null, 2), "utf-8");
+    savedToCloud = true;
+  } catch {
+    // ignore EROFS on Vercel
+  }
+
+  return savedToCloud;
 }
 
 export async function POST(request: NextRequest) {
@@ -92,19 +162,12 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      // Save to live_store.json
-      const store = await readStore();
-      store.adminSecurityCode = trimmedNew;
-      await writeStore(store);
-
-      // Try syncing to Supabase site_settings if column exists
-      try {
-        await supabase
-          .from("site_settings")
-          .update({ admin_security_code: trimmedNew } as any)
-          .eq("id", "main_settings");
-      } catch {
-        // ignore if column not yet migrated in Supabase
+      const saved = await saveActiveSecurityCode(trimmedNew);
+      if (!saved) {
+        return NextResponse.json(
+          { success: false, error: "Could not persist new security code." },
+          { status: 500 }
+        );
       }
 
       return NextResponse.json({
