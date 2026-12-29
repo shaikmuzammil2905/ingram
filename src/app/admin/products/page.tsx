@@ -31,11 +31,18 @@ export default function AdminProductsPage() {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingProduct?.name || !editingProduct?.slug) return;
+    if (!editingProduct?.name) return;
+
+    const finalSlug =
+      editingProduct.slug?.trim() ||
+      editingProduct.name
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-|-$/g, "");
 
     setSaving(true);
     try {
-      await saveProduct(editingProduct);
+      await saveProduct({ ...editingProduct, slug: finalSlug });
       setEditingProduct(null);
       setIsNew(false);
     } catch (err) {
@@ -279,7 +286,16 @@ export default function AdminProductsPage() {
                       type="text"
                       required
                       value={editingProduct.name || ""}
-                      onChange={(e) => setEditingProduct({ ...editingProduct, name: e.target.value })}
+                      onChange={(e) => {
+                        const name = e.target.value;
+                        const autoSlug = isNew
+                          ? name
+                              .toLowerCase()
+                              .replace(/[^a-z0-9]+/g, "-")
+                              .replace(/^-|-$/g, "")
+                          : editingProduct.slug || "";
+                        setEditingProduct({ ...editingProduct, name, slug: autoSlug });
+                      }}
                       placeholder="e.g. 65 Inch 4K UHD Smart TV"
                       className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:border-brand-purple"
                     />
@@ -465,7 +481,7 @@ export default function AdminProductsPage() {
                     className="px-6 py-2.5 bg-brand-purple hover:bg-brand-purple-hover text-white text-xs font-bold rounded-xl shadow-md flex items-center gap-2 disabled:opacity-50"
                   >
                     <Save className="w-4 h-4" />
-                    <span>{saving ? "Saving to Supabase..." : "Save Product"}</span>
+                    <span>{saving ? "Saving & Syncing..." : "Save Product"}</span>
                   </button>
                 </div>
               </form>

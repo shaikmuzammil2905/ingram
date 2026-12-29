@@ -81,19 +81,25 @@ export default function Navbar() {
   return (
     <>
       <header
-        className={`sticky top-0 z-40 w-full transition-all duration-300 bg-white ${
-          scrolled ? "shadow-md py-2" : "border-b border-gray-100 py-3"
+        className={`sticky top-0 z-40 w-full transition-all duration-500 ${
+          scrolled
+            ? "bg-white/95 backdrop-blur-md shadow-lg py-2 border-b border-purple-100/60"
+            : "bg-white border-b border-gray-100 py-3"
         }`}
       >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center justify-between">
-          {/* Company Logo - Crisp HD Vector */}
+          {/* Company Logo - Crisp Transparent Thick & Bright Logo with Scroll Animation */}
           <Link href="/" className="flex items-center gap-2 group shrink-0">
-            <div className="relative h-9 sm:h-10 w-44 sm:w-52 transition-transform group-hover:scale-[1.02]">
+            <div
+              className={`relative transition-all duration-500 ease-out group-hover:scale-[1.03] group-hover:brightness-110 ${
+                scrolled ? "h-9 sm:h-10 w-44 sm:w-52" : "h-10 sm:h-12 w-48 sm:w-56"
+              }`}
+            >
               <Image
-                src="/images/logo.svg"
+                src="/images/logo.png"
                 alt="Ingram Enterprises Ltd Logo"
                 fill
-                className="object-contain object-left"
+                className="object-contain object-left drop-shadow-[0_1px_1px_rgba(75,20,140,0.12)]"
                 priority
               />
             </div>
@@ -515,9 +521,9 @@ export default function Navbar() {
           <div className="relative ml-auto w-full max-w-sm bg-white h-full shadow-2xl flex flex-col z-10 animate-in slide-in-from-right duration-250">
             {/* Header */}
             <div className="p-4 border-b border-gray-100 flex items-center justify-between">
-              <div className="relative h-8 w-40">
+              <div className="relative h-9 w-44">
                 <Image
-                  src="/images/logo.svg"
+                  src="/images/logo.png"
                   alt="Ingram Enterprises Ltd Logo"
                   fill
                   className="object-contain object-left"

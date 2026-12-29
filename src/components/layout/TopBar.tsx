@@ -8,8 +8,8 @@ export default function TopBar() {
   const { settings } = useWebsiteContent();
   const phone = settings?.phone || "+255 767 777 472";
   const phoneClean = phone.replace(/[^0-9+]/g, "");
-  const email1 = settings?.email_primary || "admin@ingram.co.tz";
-  const email2 = settings?.email_secondary || "info@ingram.co.tz";
+  const email1 = settings?.email_primary || "info@ingram.co.tz";
+  const email2 = settings?.email_secondary && settings.email_secondary !== "venu@ingram.co.tz" ? settings.email_secondary : "";
   const address = settings?.address || "Plot No. 42, Mwaikambo Street, Kijitonyama, Dar Es Salaam, Tanzania";
   const poBox = settings?.po_box || "P.O. Box 77123, Dar Es Salaam";
 
@@ -32,13 +32,15 @@ export default function TopBar() {
             <Mail className="w-3.5 h-3.5 opacity-90 text-brand-purple-tint" />
             <span>{email1}</span>
           </a>
-          <a
-            href={`mailto:${email2}`}
-            className="flex items-center gap-1.5 hover:text-brand-purple-tint transition-colors"
-          >
-            <Mail className="w-3.5 h-3.5 opacity-90 text-brand-purple-tint" />
-            <span>{email2}</span>
-          </a>
+          {email2 && (
+            <a
+              href={`mailto:${email2}`}
+              className="flex items-center gap-1.5 hover:text-brand-purple-tint transition-colors"
+            >
+              <Mail className="w-3.5 h-3.5 opacity-90 text-brand-purple-tint" />
+              <span>{email2}</span>
+            </a>
+          )}
         </div>
 
         {/* Right Locations */}

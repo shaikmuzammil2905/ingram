@@ -23,7 +23,7 @@ export default function Footer() {
   const phone = settings?.phone || COMPANY_INFO.phone;
   const phoneClean = phone.replace(/[^0-9+]/g, "");
   const email1 = settings?.email_primary || COMPANY_INFO.emails[0];
-  const email2 = settings?.email_secondary || COMPANY_INFO.emails[1];
+  const email2 = settings?.email_secondary && settings.email_secondary !== "venu@ingram.co.tz" ? settings.email_secondary : "";
   const address = settings?.address || COMPANY_INFO.address;
   const poBox = settings?.po_box || COMPANY_INFO.poBox;
   const heroDescription = settings?.hero_description || COMPANY_INFO.heroDescription;
@@ -46,7 +46,7 @@ export default function Footer() {
             <Link href="/" className="inline-block">
               <div className="relative h-12 w-56">
                 <Image
-                  src="/images/logo-white.svg"
+                  src="/images/logo-white.png"
                   alt="Ingram Enterprises Ltd Logo"
                   fill
                   className="object-contain object-left"
@@ -174,15 +174,17 @@ export default function Footer() {
                   {email1}
                 </a>
               </div>
-              <div className="flex items-center gap-2.5">
-                <Mail className="w-4 h-4 text-brand-purple-tint shrink-0" />
-                <a
-                  href={`mailto:${email2}`}
-                  className="hover:text-white transition-colors"
-                >
-                  {email2}
-                </a>
-              </div>
+              {email2 && (
+                <div className="flex items-center gap-2.5">
+                  <Mail className="w-4 h-4 text-brand-purple-tint shrink-0" />
+                  <a
+                    href={`mailto:${email2}`}
+                    className="hover:text-white transition-colors"
+                  >
+                    {email2}
+                  </a>
+                </div>
+              )}
             </div>
           </div>
         </div>

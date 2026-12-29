@@ -35,11 +35,18 @@ export default function AdminServicesPage() {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingService?.title || !editingService?.slug) return;
+    if (!editingService?.title) return;
+
+    const finalSlug =
+      editingService.slug?.trim() ||
+      editingService.title
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-|-$/g, "");
 
     setSaving(true);
     try {
-      await saveService(editingService);
+      await saveService({ ...editingService, slug: finalSlug });
       setSaveSuccess(true);
       setTimeout(() => setSaveSuccess(false), 2500);
       setEditingService(null);
@@ -238,7 +245,16 @@ export default function AdminServicesPage() {
                       type="text"
                       required
                       value={editingService.title || ""}
-                      onChange={(e) => setEditingService({ ...editingService, title: e.target.value })}
+                      onChange={(e) => {
+                        const title = e.target.value;
+                        const autoSlug = isNew
+                          ? title
+                              .toLowerCase()
+                              .replace(/[^a-z0-9]+/g, "-")
+                              .replace(/^-|-$/g, "")
+                          : editingService.slug || "";
+                        setEditingService({ ...editingService, title, slug: autoSlug });
+                      }}
                       placeholder="e.g. Industrial Automation"
                       className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:border-brand-purple"
                     />
@@ -340,7 +356,7 @@ export default function AdminServicesPage() {
                     className="px-6 py-2.5 bg-brand-purple hover:bg-brand-purple-hover text-white text-xs font-bold rounded-xl shadow-md flex items-center gap-2 disabled:opacity-50"
                   >
                     <Save className="w-4 h-4" />
-                    <span>{saving ? "Saving to Supabase..." : "Save & Publish"}</span>
+                    <span>{saving ? "Saving & Syncing..." : "Save & Publish"}</span>
                   </button>
                 </div>
               </form>

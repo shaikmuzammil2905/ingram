@@ -1,16 +1,26 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { Settings, Save, CheckCircle, Phone, Mail, MapPin, Globe, Sparkles } from "lucide-react";
+import { Settings, Save, CheckCircle, Phone, Mail, MapPin, Globe, KeyRound, AlertCircle, ShieldCheck } from "lucide-react";
 import AdminLayout from "@/components/admin/AdminLayout";
 import { DbSiteSettings } from "@/lib/supabase";
 import { useWebsiteContent } from "@/context/WebsiteContentContext";
+import { useAdminAuth } from "@/context/AdminAuthContext";
 
 export default function AdminSettingsPage() {
   const { settings: globalSettings, saveSettings } = useWebsiteContent();
+  const { changeSecurityCode } = useAdminAuth();
   const [settings, setSettings] = useState<Partial<DbSiteSettings>>(globalSettings);
   const [saving, setSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
+
+  // Security code update state
+  const [currentCode, setCurrentCode] = useState("");
+  const [newCode, setNewCode] = useState("");
+  const [confirmCode, setConfirmCode] = useState("");
+  const [codeSaving, setCodeSaving] = useState(false);
+  const [codeError, setCodeError] = useState<string | null>(null);
+  const [codeSuccess, setCodeSuccess] = useState(false);
 
   useEffect(() => {
     if (globalSettings) {
@@ -29,6 +39,39 @@ export default function AdminSettingsPage() {
       console.error("Save settings error:", err);
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleChangeSecurityCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCodeError(null);
+    setCodeSuccess(false);
+
+    if (newCode.trim().length < 4) {
+      setCodeError("New security code must be at least 4 characters.");
+      return;
+    }
+    if (newCode !== confirmCode) {
+      setCodeError("New security code and confirmation do not match.");
+      return;
+    }
+
+    setCodeSaving(true);
+    try {
+      const res = await changeSecurityCode(currentCode, newCode);
+      if (res.success) {
+        setCodeSuccess(true);
+        setCurrentCode("");
+        setNewCode("");
+        setConfirmCode("");
+        setTimeout(() => setCodeSuccess(false), 4000);
+      } else {
+        setCodeError(res.error || "Failed to update security code.");
+      }
+    } catch (err: any) {
+      setCodeError(err.message || "Error updating security code.");
+    } finally {
+      setCodeSaving(false);
     }
   };
 
@@ -191,7 +234,93 @@ export default function AdminSettingsPage() {
               className="px-8 py-3 bg-brand-purple hover:bg-brand-purple-hover text-white text-xs sm:text-sm font-bold rounded-xl shadow-md flex items-center gap-2 disabled:opacity-50"
             >
               <Save className="w-4 h-4" />
-              <span>{saving ? "Saving to Supabase..." : "Save Settings"}</span>
+              <span>{saving ? "Saving..." : "Save Settings"}</span>
+            </button>
+          </div>
+        </form>
+
+        {/* Admin Security Code Management */}
+        <form
+          onSubmit={handleChangeSecurityCode}
+          className="bg-white rounded-2xl border border-gray-100 shadow-xs p-6 sm:p-8 space-y-5"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-gray-100 pb-3">
+            <div>
+              <h2 className="text-sm font-bold uppercase tracking-wider text-brand-purple flex items-center gap-2">
+                <KeyRound className="w-4 h-4" />
+                <span>4. Admin Panel Security Code</span>
+              </h2>
+              <p className="text-xs text-gray-500 mt-1">
+                Change the security code used to unlock the Admin Panel. The new code takes effect immediately.
+              </p>
+            </div>
+            {codeSuccess && (
+              <div className="flex items-center gap-1.5 text-xs font-bold text-green-700 bg-green-50 px-3 py-1.5 rounded-xl border border-green-200">
+                <ShieldCheck className="w-4 h-4" />
+                <span>Security Code Updated!</span>
+              </div>
+            )}
+          </div>
+
+          {codeError && (
+            <div className="flex items-center gap-2 p-3 bg-red-50 text-red-700 text-xs rounded-xl border border-red-200">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{codeError}</span>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div>
+              <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">
+                Current Security Code
+              </label>
+              <input
+                type="password"
+                required
+                value={currentCode}
+                onChange={(e) => setCurrentCode(e.target.value)}
+                placeholder="Enter current code"
+                className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:border-brand-purple"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">
+                New Security Code
+              </label>
+              <input
+                type="password"
+                required
+                value={newCode}
+                onChange={(e) => setNewCode(e.target.value)}
+                placeholder="Minimum 4 characters"
+                className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:border-brand-purple"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">
+                Confirm New Code
+              </label>
+              <input
+                type="password"
+                required
+                value={confirmCode}
+                onChange={(e) => setConfirmCode(e.target.value)}
+                placeholder="Re-enter new code"
+                className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:border-brand-purple"
+              />
+            </div>
+          </div>
+
+          <div className="pt-2 flex justify-end">
+            <button
+              type="submit"
+              disabled={codeSaving}
+              className="px-6 py-2.5 bg-brand-navy hover:bg-brand-purple text-white text-xs sm:text-sm font-bold rounded-xl shadow-sm flex items-center gap-2 transition-colors disabled:opacity-50"
+            >
+              <KeyRound className="w-4 h-4" />
+              <span>{codeSaving ? "Updating Code..." : "Update Security Code"}</span>
             </button>
           </div>
         </form>

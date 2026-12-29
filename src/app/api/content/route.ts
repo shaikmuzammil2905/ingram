@@ -1,11 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { promises as fs } from "fs";
 import path from "path";
-import { getDefaultServices, getDefaultProducts, getDefaultCategories, getDefaultBanners, getDefaultSettings } from "@/context/WebsiteContentContext";
+import { PRIMARY_SERVICES, COMPANY_INFO } from "@/data/company";
+import { ALL_PRODUCTS, ALL_CATALOG_CATEGORIES } from "@/data/catalog";
 
 const DATA_FILE_PATH = path.join(process.cwd(), "src", "data", "live_store.json");
 
 interface MasterStore {
+  initialized?: boolean;
+  adminSecurityCode?: string;
   services: any[];
   products: any[];
   categories: any[];
@@ -17,14 +20,115 @@ interface MasterStore {
   updatedAt: string;
 }
 
-// Initial state builder
+function buildDefaultServices() {
+  return PRIMARY_SERVICES.map((s, idx) => ({
+    id: s.id,
+    slug: s.slug,
+    title: s.title,
+    short_title: s.shortTitle,
+    subtitle: s.subtitle,
+    description: s.description,
+    full_description: s.fullDescription,
+    key_points: s.keyPoints,
+    image_url: s.image,
+    icon: s.icon,
+    parent_id: s.id === "industrial-automation" ? null : "industrial-automation",
+    display_order: idx + 1,
+    is_published: true,
+  }));
+}
+
+function buildDefaultProducts() {
+  return ALL_PRODUCTS.map((p, idx) => ({
+    id: p.id,
+    slug: p.slug,
+    name: p.name,
+    category_slug: p.categorySlug,
+    category_title: p.category,
+    brand: p.brand || "",
+    model: p.model || "",
+    price: p.price || null,
+    currency: "TZS",
+    short_description: p.shortDescription || "",
+    description: Array.isArray(p.description) ? p.description.join("\n\n") : p.description || "",
+    image_url: p.image,
+    gallery_images: p.gallery && p.gallery.length > 0 ? p.gallery : [p.image],
+    features: p.features || [],
+    specs: p.specifications || {},
+    is_featured: idx < 4,
+    is_published: true,
+    stock_status: p.inStock === false ? "out_of_stock" : "in_stock",
+    display_order: idx + 1,
+  }));
+}
+
+function buildDefaultCategories() {
+  return ALL_CATALOG_CATEGORIES.map((c: any, idx) => ({
+    id: c.id,
+    slug: c.slug,
+    title: c.title,
+    subtitle: c.subtitle || "",
+    description: c.description || "",
+    section_type: c.section || c.mainCategory || "general",
+    image_url: c.bannerImage || c.image || "",
+    display_order: idx + 1,
+    is_published: true,
+  }));
+}
+
+function buildDefaultBanners() {
+  return [
+    {
+      id: "banner_hero_1",
+      title:
+        "Empowering Tanzania with Enterprise IT Infrastructure, Electronics, Office Solutions & Industrial Automation",
+      subtitle: "Turnkey plant automation, control systems & mission-critical corporate technology",
+      image_url: "/images/hero-sunset-refinery.jpg",
+      button_text: "Explore Services",
+      link_url: "/services",
+      placement: "home_hero",
+      display_order: 1,
+      is_active: true,
+    },
+    {
+      id: "banner_services_1",
+      title: "Precision Yokogawa Field Instrumentation & Continuous Process Control",
+      subtitle: "Measurement & control solutions for pressure, flow, level and temperature",
+      image_url: "/images/service-instrumentation.jpg",
+      button_text: "View Instrumentation",
+      link_url: "/services/instrumentation",
+      placement: "services_hero",
+      display_order: 2,
+      is_active: true,
+    },
+  ];
+}
+
+function buildDefaultSettings() {
+  return {
+    id: "main_settings",
+    company_name: COMPANY_INFO.name,
+    tagline: COMPANY_INFO.tagline,
+    phone: COMPANY_INFO.phone,
+    whatsapp: COMPANY_INFO.whatsapp,
+    email_primary: COMPANY_INFO.primaryEmail,
+    email_secondary: "",
+    address: COMPANY_INFO.address,
+    po_box: COMPANY_INFO.poBox,
+    hero_headline: COMPANY_INFO.heroHeadline,
+    hero_description: COMPANY_INFO.heroDescription,
+  };
+}
+
 function getInitialStore(): MasterStore {
   return {
-    services: getDefaultServices(),
-    products: getDefaultProducts(),
-    categories: getDefaultCategories(),
-    banners: getDefaultBanners(),
-    settings: getDefaultSettings(),
+    initialized: true,
+    adminSecurityCode: process.env.ADMIN_SECURITY_CODE || "INGRAM2026",
+    services: buildDefaultServices(),
+    products: buildDefaultProducts(),
+    categories: buildDefaultCategories(),
+    banners: buildDefaultBanners(),
+    settings: buildDefaultSettings(),
     enquiries: [],
     customDropdowns: [
       {
@@ -66,7 +170,7 @@ function getInitialStore(): MasterStore {
     navigationMenu: [
       { id: "nav_1", label: "Home", href: "/", order: 1, is_active: true },
       { id: "nav_2", label: "Services", href: "/services", order: 2, is_active: true },
-      { id: "nav_3", label: "Products", href: "/electronics", order: 3, is_active: true },
+      { id: "nav_3", label: "Products", href: "/products", order: 3, is_active: true },
       { id: "nav_4", label: "About Us", href: "/about", order: 4, is_active: true },
       { id: "nav_5", label: "Contact", href: "/contact", order: 5, is_active: true },
     ],
@@ -77,15 +181,39 @@ function getInitialStore(): MasterStore {
 async function readStore(): Promise<MasterStore> {
   try {
     const raw = await fs.readFile(DATA_FILE_PATH, "utf-8");
-    return JSON.parse(raw);
-  } catch (err) {
-    // If file does not exist, initialize and persist
-    const initial = getInitialStore();
-    try {
-      await fs.writeFile(DATA_FILE_PATH, JSON.stringify(initial, null, 2), "utf-8");
-    } catch (writeErr) {
-      console.warn("Could not write initial live_store.json:", writeErr);
+    const parsed: MasterStore = JSON.parse(raw);
+
+    // Ensure first-time initialization populates defaults if arrays were empty
+    if (!parsed.initialized) {
+      const defaults = getInitialStore();
+      const merged: MasterStore = {
+        ...defaults,
+        ...parsed,
+        initialized: true,
+        adminSecurityCode: parsed.adminSecurityCode || defaults.adminSecurityCode,
+        services: parsed.services?.length ? parsed.services : defaults.services,
+        products: parsed.products?.length ? parsed.products : defaults.products,
+        categories: parsed.categories?.length ? parsed.categories : defaults.categories,
+        banners: parsed.banners?.length ? parsed.banners : defaults.banners,
+        settings:
+          parsed.settings && parsed.settings.company_name
+            ? parsed.settings
+            : defaults.settings,
+        customDropdowns: parsed.customDropdowns?.length
+          ? parsed.customDropdowns
+          : defaults.customDropdowns,
+        navigationMenu: parsed.navigationMenu?.length
+          ? parsed.navigationMenu
+          : defaults.navigationMenu,
+      };
+      await writeStore(merged).catch(() => {});
+      return merged;
     }
+
+    return parsed;
+  } catch {
+    const initial = getInitialStore();
+    await writeStore(initial).catch(() => {});
     return initial;
   }
 }
@@ -95,21 +223,29 @@ async function writeStore(store: MasterStore): Promise<void> {
   await fs.writeFile(DATA_FILE_PATH, JSON.stringify(store, null, 2), "utf-8");
 }
 
-// GET: Retrieve all master content or a specific key
+// Never expose adminSecurityCode to public GET responses
+function sanitizePublicStore(store: MasterStore) {
+  const { adminSecurityCode: _hidden, ...publicData } = store;
+  return publicData;
+}
+
 export async function GET(request: NextRequest) {
   try {
     const store = await readStore();
     const { searchParams } = new URL(request.url);
     const section = searchParams.get("section");
 
-    if (section && section in store) {
-      return NextResponse.json({ success: true, data: (store as any)[section] });
+    if (section && section !== "adminSecurityCode" && section in store) {
+      return NextResponse.json(
+        { success: true, data: (store as any)[section], updatedAt: store.updatedAt },
+        { headers: { "Cache-Control": "no-store, max-age=0" } }
+      );
     }
 
-    return NextResponse.json({
-      success: true,
-      data: store,
-    });
+    return NextResponse.json(
+      { success: true, data: sanitizePublicStore(store) },
+      { headers: { "Cache-Control": "no-store, max-age=0" } }
+    );
   } catch (error: any) {
     return NextResponse.json(
       { success: false, error: error.message || "Failed to load store" },
@@ -118,7 +254,6 @@ export async function GET(request: NextRequest) {
   }
 }
 
-// POST: Save, update, or delete items across sections
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
@@ -126,18 +261,19 @@ export async function POST(request: NextRequest) {
 
     const store = await readStore();
 
-    if (!section || !(section in store)) {
-      return NextResponse.json({ success: false, error: `Invalid section: ${section}` }, { status: 400 });
+    if (!section || section === "adminSecurityCode" || !(section in store)) {
+      return NextResponse.json(
+        { success: false, error: `Invalid section: ${section}` },
+        { status: 400 }
+      );
     }
 
-    // 1. Settings object replace/merge
     if (section === "settings") {
-      store.settings = { ...store.settings, ...data };
+      store.settings = { ...store.settings, ...data, updated_at: new Date().toISOString() };
       await writeStore(store);
-      return NextResponse.json({ success: true, data: store.settings });
+      return NextResponse.json({ success: true, data: store.settings, updatedAt: store.updatedAt });
     }
 
-    // 2. Collection operations (services, products, categories, banners, enquiries, customDropdowns, navigationMenu)
     const list = ((store as any)[section] as any[]) || [];
 
     if (action === "save" || action === "upsert") {
@@ -152,7 +288,12 @@ export async function POST(request: NextRequest) {
       }
       (store as any)[section] = list;
       await writeStore(store);
-      return NextResponse.json({ success: true, item: itemToSave, count: list.length });
+      return NextResponse.json({
+        success: true,
+        item: itemToSave,
+        count: list.length,
+        updatedAt: store.updatedAt,
+      });
     }
 
     if (action === "delete") {
@@ -161,15 +302,13 @@ export async function POST(request: NextRequest) {
       }
       (store as any)[section] = list.filter((item) => item.id !== id);
       await writeStore(store);
-      return NextResponse.json({ success: true, deletedId: id });
+      return NextResponse.json({ success: true, deletedId: id, updatedAt: store.updatedAt });
     }
 
-    if (action === "bulk_update") {
-      if (Array.isArray(data)) {
-        (store as any)[section] = data;
-        await writeStore(store);
-        return NextResponse.json({ success: true, count: data.length });
-      }
+    if (action === "bulk_update" && Array.isArray(data)) {
+      (store as any)[section] = data;
+      await writeStore(store);
+      return NextResponse.json({ success: true, count: data.length, updatedAt: store.updatedAt });
     }
 
     return NextResponse.json({ success: false, error: "Unsupported action" }, { status: 400 });
@@ -181,4 +320,3 @@ export async function POST(request: NextRequest) {
     );
   }
 }
-

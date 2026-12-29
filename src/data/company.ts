@@ -16,7 +16,6 @@ export const COMPANY_INFO = {
   whatsappClean: "255744550551",
   emails: [
     "info@ingram.co.tz",
-    "venu@ingram.co.tz",
   ],
   primaryEmail: "info@ingram.co.tz",
   domain: "ingram.co.tz",

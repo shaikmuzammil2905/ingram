@@ -158,8 +158,8 @@ export const getDefaultSettings = (): DbSiteSettings => ({
   tagline: COMPANY_INFO.tagline,
   phone: COMPANY_INFO.phone,
   whatsapp: COMPANY_INFO.whatsapp,
-  email_primary: COMPANY_INFO.emails[0],
-  email_secondary: COMPANY_INFO.emails[1],
+  email_primary: COMPANY_INFO.primaryEmail,
+  email_secondary: "",
   address: COMPANY_INFO.address,
   po_box: COMPANY_INFO.poBox,
   hero_headline: COMPANY_INFO.heroHeadline,
@@ -334,9 +334,86 @@ export function WebsiteContentProvider({ children }: { children: React.ReactNode
     }
   }, []);
 
+  // Persist mutation to central server API (/api/content)
+  const persistToServer = async (
+    section: string,
+    action: "save" | "delete" | "bulk_update",
+    data?: any,
+    id?: string
+  ): Promise<boolean> => {
+    try {
+      const res = await fetch("/api/content", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ section, action, data, id }),
+      });
+      return res.ok;
+    } catch (err) {
+      console.warn("Central server persist error:", err);
+      return false;
+    }
+  };
+
+  // Fetch authoritative live data from /api/content
+  const fetchServerStore = useCallback(async () => {
+    try {
+      const res = await fetch("/api/content", { cache: "no-store" });
+      if (!res.ok) return;
+      const json = await res.json();
+      if (!json?.success || !json?.data) return;
+
+      const store = json.data;
+      if (Array.isArray(store.services)) {
+        setServices(store.services);
+        writeToStorage(STORAGE_KEYS.SERVICES, store.services);
+      }
+      if (Array.isArray(store.products)) {
+        setProducts(store.products);
+        writeToStorage(STORAGE_KEYS.PRODUCTS, store.products);
+      }
+      if (Array.isArray(store.categories)) {
+        setCategories(store.categories);
+        writeToStorage(STORAGE_KEYS.CATEGORIES, store.categories);
+      }
+      if (Array.isArray(store.banners)) {
+        setBanners(store.banners);
+        writeToStorage(STORAGE_KEYS.BANNERS, store.banners);
+      }
+      if (store.settings && typeof store.settings === "object") {
+        setSettings((prev) => {
+          const merged = { ...prev, ...store.settings };
+          writeToStorage(STORAGE_KEYS.SETTINGS, merged);
+          return merged;
+        });
+      }
+      if (Array.isArray(store.enquiries)) {
+        setEnquiries(store.enquiries);
+        writeToStorage(STORAGE_KEYS.ENQUIRIES, store.enquiries);
+      }
+      if (Array.isArray(store.customDropdowns)) {
+        setCustomDropdowns(store.customDropdowns);
+        writeToStorage(STORAGE_KEYS.CUSTOM_DROPDOWNS, store.customDropdowns);
+      }
+    } catch (err) {
+      console.warn("Server store sync:", err);
+    }
+  }, []);
+
   useEffect(() => {
     loadLocalData();
+    fetchServerStore();
     fetchSupabaseData();
+
+    // Poll every 10s + on window focus/visibility for cross-device live sync
+    const syncAll = () => {
+      fetchServerStore();
+      fetchSupabaseData();
+    };
+    const intervalId = setInterval(syncAll, 10000);
+    const handleFocus = () => syncAll();
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") syncAll();
+    };
 
     // Listen for cross-tab updates
     let bc: BroadcastChannel | null = null;
@@ -359,13 +436,18 @@ export function WebsiteContentProvider({ children }: { children: React.ReactNode
 
     window.addEventListener("storage", handleStorageEvent);
     window.addEventListener("ingram-content-change", handleCustomEvent);
+    window.addEventListener("focus", handleFocus);
+    document.addEventListener("visibilitychange", handleVisibility);
 
     return () => {
+      clearInterval(intervalId);
       bc?.close();
       window.removeEventListener("storage", handleStorageEvent);
       window.removeEventListener("ingram-content-change", handleCustomEvent);
+      window.removeEventListener("focus", handleFocus);
+      document.removeEventListener("visibilitychange", handleVisibility);
     };
-  }, [loadLocalData, fetchSupabaseData]);
+  }, [loadLocalData, fetchServerStore, fetchSupabaseData]);
 
   // SERVICES CRUD
   const saveService = async (service: Partial<DbService>): Promise<boolean> => {
@@ -394,6 +476,7 @@ export function WebsiteContentProvider({ children }: { children: React.ReactNode
     setServices(nextServices);
     writeToStorage(STORAGE_KEYS.SERVICES, nextServices);
 
+    await persistToServer("services", "save", updated);
     try {
       await supabase.from("services").upsert([updated], { onConflict: "id" });
     } catch (err) {
@@ -407,6 +490,7 @@ export function WebsiteContentProvider({ children }: { children: React.ReactNode
     setServices(nextServices);
     writeToStorage(STORAGE_KEYS.SERVICES, nextServices);
 
+    await persistToServer("services", "delete", undefined, id);
     try {
       await supabase.from("services").delete().eq("id", id);
     } catch (err) {
@@ -448,6 +532,7 @@ export function WebsiteContentProvider({ children }: { children: React.ReactNode
     setProducts(nextProducts);
     writeToStorage(STORAGE_KEYS.PRODUCTS, nextProducts);
 
+    await persistToServer("products", "save", updated);
     try {
       await supabase.from("products").upsert([updated], { onConflict: "id" });
     } catch (err) {
@@ -461,6 +546,7 @@ export function WebsiteContentProvider({ children }: { children: React.ReactNode
     setProducts(nextProducts);
     writeToStorage(STORAGE_KEYS.PRODUCTS, nextProducts);
 
+    await persistToServer("products", "delete", undefined, id);
     try {
       await supabase.from("products").delete().eq("id", id);
     } catch (err) {
@@ -493,6 +579,7 @@ export function WebsiteContentProvider({ children }: { children: React.ReactNode
     setCategories(nextCats);
     writeToStorage(STORAGE_KEYS.CATEGORIES, nextCats);
 
+    await persistToServer("categories", "save", updated);
     try {
       await supabase.from("categories").upsert([updated], { onConflict: "id" });
     } catch (err) {
@@ -506,6 +593,7 @@ export function WebsiteContentProvider({ children }: { children: React.ReactNode
     setCategories(nextCats);
     writeToStorage(STORAGE_KEYS.CATEGORIES, nextCats);
 
+    await persistToServer("categories", "delete", undefined, id);
     try {
       await supabase.from("categories").delete().eq("id", id);
     } catch (err) {
@@ -536,6 +624,7 @@ export function WebsiteContentProvider({ children }: { children: React.ReactNode
     setBanners(nextBanners);
     writeToStorage(STORAGE_KEYS.BANNERS, nextBanners);
 
+    await persistToServer("banners", "save", updated);
     try {
       await supabase.from("banners").upsert([updated], { onConflict: "id" });
     } catch (err) {
@@ -549,6 +638,7 @@ export function WebsiteContentProvider({ children }: { children: React.ReactNode
     setBanners(nextBanners);
     writeToStorage(STORAGE_KEYS.BANNERS, nextBanners);
 
+    await persistToServer("banners", "delete", undefined, id);
     try {
       await supabase.from("banners").delete().eq("id", id);
     } catch (err) {
@@ -569,6 +659,7 @@ export function WebsiteContentProvider({ children }: { children: React.ReactNode
     setSettings(updated);
     writeToStorage(STORAGE_KEYS.SETTINGS, updated);
 
+    await persistToServer("settings", "save", updated);
     try {
       await supabase.from("site_settings").upsert([updated], { onConflict: "id" });
     } catch (err) {
@@ -600,6 +691,7 @@ export function WebsiteContentProvider({ children }: { children: React.ReactNode
     setEnquiries(nextEnquiries);
     writeToStorage(STORAGE_KEYS.ENQUIRIES, nextEnquiries);
 
+    await persistToServer("enquiries", "save", newEnquiry);
     try {
       await supabase.from("enquiries").insert([newEnquiry]);
     } catch (err) {
@@ -618,6 +710,8 @@ export function WebsiteContentProvider({ children }: { children: React.ReactNode
     setEnquiries(nextEnquiries);
     writeToStorage(STORAGE_KEYS.ENQUIRIES, nextEnquiries);
 
+    const updatedItem = nextEnquiries.find((e) => e.id === id);
+    if (updatedItem) await persistToServer("enquiries", "save", updatedItem);
     try {
       await supabase.from("enquiries").update({ status }).eq("id", id);
     } catch (err) {
@@ -631,6 +725,7 @@ export function WebsiteContentProvider({ children }: { children: React.ReactNode
     setEnquiries(nextEnquiries);
     writeToStorage(STORAGE_KEYS.ENQUIRIES, nextEnquiries);
 
+    await persistToServer("enquiries", "delete", undefined, id);
     try {
       await supabase.from("enquiries").delete().eq("id", id);
     } catch (err) {
@@ -656,6 +751,12 @@ export function WebsiteContentProvider({ children }: { children: React.ReactNode
 
     setCustomDropdowns(next);
     writeToStorage(STORAGE_KEYS.CUSTOM_DROPDOWNS, next);
+    await persistToServer("customDropdowns", "save", updated);
+    try {
+      await supabase.from("custom_dropdowns").upsert([updated], { onConflict: "id" });
+    } catch (err) {
+      console.warn("Supabase dropdown upsert error:", err);
+    }
     return true;
   };
 
@@ -663,6 +764,12 @@ export function WebsiteContentProvider({ children }: { children: React.ReactNode
     const next = customDropdowns.filter((d) => d.id !== id);
     setCustomDropdowns(next);
     writeToStorage(STORAGE_KEYS.CUSTOM_DROPDOWNS, next);
+    await persistToServer("customDropdowns", "delete", undefined, id);
+    try {
+      await supabase.from("custom_dropdowns").delete().eq("id", id);
+    } catch (err) {
+      console.warn("Supabase dropdown delete error:", err);
+    }
     return true;
   };
 

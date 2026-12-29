@@ -28,7 +28,7 @@ export default function ServicesSection() {
   const { openQuoteModal } = useQuoteModal();
   const { services: liveServices } = useWebsiteContent();
 
-  const services = liveServices && liveServices.length > 0 ? liveServices : PRIMARY_SERVICES.map((s, idx) => ({
+  const rawServices = liveServices && liveServices.length > 0 ? liveServices : PRIMARY_SERVICES.map((s, idx) => ({
     id: s.id,
     slug: s.slug,
     title: s.title,
@@ -43,6 +43,8 @@ export default function ServicesSection() {
     display_order: idx + 1,
     is_published: true,
   }));
+
+  const services = rawServices.filter((s) => s.is_published !== false);
 
   const automation = services.find((s) => s.id === "industrial-automation") || services[0];
   const subcategories = services.filter((s) => s.id !== automation?.id);

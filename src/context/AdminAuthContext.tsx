@@ -1,7 +1,6 @@
 "use client";
 
 import React, { createContext, useContext, useEffect, useState } from "react";
-import { supabase } from "@/lib/supabase";
 import { useRouter } from "next/navigation";
 
 export interface AdminUser {
@@ -14,16 +13,18 @@ export interface AdminUser {
 interface AdminAuthContextType {
   user: AdminUser | null;
   loading: boolean;
-  login: (email: string, password: string) => Promise<{ success: boolean; error?: string }>;
+  loginWithCode: (securityCode: string) => Promise<{ success: boolean; error?: string }>;
+  changeSecurityCode: (
+    currentCode: string,
+    newCode: string
+  ) => Promise<{ success: boolean; error?: string }>;
   logout: () => Promise<void>;
   isAuthenticated: boolean;
 }
 
 const AdminAuthContext = createContext<AdminAuthContextType | undefined>(undefined);
 
-const ADMIN_STORAGE_KEY = "ingram_admin_session";
-const DEFAULT_ADMIN_EMAIL = process.env.NEXT_PUBLIC_ADMIN_DEFAULT_EMAIL || "admin@ingram.co.tz";
-const DEFAULT_ADMIN_PASSWORD = process.env.NEXT_PUBLIC_ADMIN_DEFAULT_PASSWORD || "Admin@Ingram2026!";
+const ADMIN_STORAGE_KEY = "ingram_admin_session_v2";
 
 export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<AdminUser | null>(null);
@@ -31,86 +32,39 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
 
   useEffect(() => {
-    // Check local session first for fast response
     try {
       const savedSession = localStorage.getItem(ADMIN_STORAGE_KEY);
       if (savedSession) {
         const parsed = JSON.parse(savedSession);
-        setUser(parsed);
+        if (parsed?.id) {
+          setUser(parsed);
+        }
       }
     } catch {
       // ignore
-    }
-
-    // Check Supabase auth session
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      if (session?.user) {
-        const adminUser: AdminUser = {
-          id: session.user.id,
-          email: session.user.email || DEFAULT_ADMIN_EMAIL,
-          role: "super_admin",
-          name: session.user.user_metadata?.full_name || "Admin Administrator",
-        };
-        setUser(adminUser);
-        localStorage.setItem(ADMIN_STORAGE_KEY, JSON.stringify(adminUser));
-      }
+    } finally {
       setLoading(false);
-    });
-
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (session?.user) {
-        const adminUser: AdminUser = {
-          id: session.user.id,
-          email: session.user.email || DEFAULT_ADMIN_EMAIL,
-          role: "super_admin",
-          name: session.user.user_metadata?.full_name || "Admin Administrator",
-        };
-        setUser(adminUser);
-        localStorage.setItem(ADMIN_STORAGE_KEY, JSON.stringify(adminUser));
-      } else {
-        // If not logged into Supabase Auth and no local fallback
-      }
-    });
-
-    return () => {
-      subscription.unsubscribe();
-    };
+    }
   }, []);
 
-  const login = async (email: string, password: string): Promise<{ success: boolean; error?: string }> => {
+  const loginWithCode = async (
+    securityCode: string
+  ): Promise<{ success: boolean; error?: string }> => {
     try {
-      // 1. Try Supabase Auth first
-      const { data, error } = await supabase.auth.signInWithPassword({
-        email,
-        password,
+      const res = await fetch("/api/auth/security-code", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "verify", code: securityCode }),
       });
 
-      if (!error && data?.user) {
-        const adminUser: AdminUser = {
-          id: data.user.id,
-          email: data.user.email || email,
-          role: "super_admin",
-          name: data.user.user_metadata?.full_name || "Admin Administrator",
-        };
-        setUser(adminUser);
-        localStorage.setItem(ADMIN_STORAGE_KEY, JSON.stringify(adminUser));
-        return { success: true };
-      }
+      const data = await res.json();
 
-      // 2. Verified fallback credentials if Supabase user is not yet created in auth.users
-      if (
-        (email.trim().toLowerCase() === DEFAULT_ADMIN_EMAIL.toLowerCase() ||
-          email.trim().toLowerCase() === "admin@ingram.co.tz" ||
-          email.trim().toLowerCase() === "info@ingram.co.tz") &&
-        (password === DEFAULT_ADMIN_PASSWORD || password === "Admin@Ingram2026!" || password === "admin123")
-      ) {
+      if (res.ok && data.success) {
         const adminUser: AdminUser = {
           id: "admin-master-001",
-          email: email.trim(),
+          email: "admin@ingram.co.tz",
           role: "super_admin",
-          name: "Ingram Master Administrator",
+          name: "Ingram Administrator",
         };
         setUser(adminUser);
         localStorage.setItem(ADMIN_STORAGE_KEY, JSON.stringify(adminUser));
@@ -119,22 +73,45 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
 
       return {
         success: false,
-        error: error?.message || "Invalid email or password. Please check your credentials.",
+        error: data.error || "Invalid security code. Access denied.",
       };
     } catch (err: any) {
       return {
         success: false,
-        error: err.message || "An unexpected error occurred during login.",
+        error: err.message || "Unable to verify security code.",
+      };
+    }
+  };
+
+  const changeSecurityCode = async (
+    currentCode: string,
+    newCode: string
+  ): Promise<{ success: boolean; error?: string }> => {
+    try {
+      const res = await fetch("/api/auth/security-code", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "change", currentCode, newCode }),
+      });
+
+      const data = await res.json();
+      if (res.ok && data.success) {
+        return { success: true };
+      }
+
+      return {
+        success: false,
+        error: data.error || "Failed to update security code.",
+      };
+    } catch (err: any) {
+      return {
+        success: false,
+        error: err.message || "An unexpected error occurred.",
       };
     }
   };
 
   const logout = async () => {
-    try {
-      await supabase.auth.signOut();
-    } catch {
-      // ignore
-    }
     setUser(null);
     localStorage.removeItem(ADMIN_STORAGE_KEY);
     router.push("/admin/login");
@@ -145,7 +122,8 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
       value={{
         user,
         loading,
-        login,
+        loginWithCode,
+        changeSecurityCode,
         logout,
         isAuthenticated: !!user,
       }}
